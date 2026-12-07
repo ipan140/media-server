@@ -4,7 +4,7 @@ services:
     container_name: media_server_db
     environment:
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=Cebes1234
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-Cebes1234}
       - POSTGRES_DB=media_server
     ports:
       - "5432:5432"
@@ -25,7 +25,7 @@ services:
       - .env
     environment:
       - PORT=3000
-      - DATABASE_URL=postgres://postgres:Cebes1234@postgres:5432/media_server
+      - DATABASE_URL=postgres://postgres:${POSTGRES_PASSWORD:-Cebes1234}@postgres:5432/media_server
       - STORAGE_PATH=/app/storage
     volumes:
       - ./storage:/app/storage
