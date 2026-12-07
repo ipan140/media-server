@@ -1,0 +1,12 @@
+/target
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+storage/uploads/*
+storage/thumbnails/*
+storage/temp/*
+!storage/uploads/.gitkeep
+!storage/thumbnails/.gitkeep
+!storage/temp/.gitkeep
