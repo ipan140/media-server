@@ -1,0 +1,21 @@
+services:
+  media_server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: media_server
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      - PORT=3000
+      - DATABASE_URL=sqlite:///app/data/media_server.db?mode=rwc
+      - STORAGE_PATH=/app/storage
+    volumes:
+      - ./storage:/app/storage
+      - media_db:/app/data
+    restart: unless-stopped
+
+volumes:
+  media_db:
