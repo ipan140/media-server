@@ -1,6 +1,7 @@
 mod config;
 mod error;
 mod modules;
+mod seeder;
 mod shared;
 mod state;
 
@@ -53,6 +54,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     sqlx::migrate!("./migrations").run(&db).await?;
+    seeder::seed_demo_user(&db).await?;
 
     let auth_service = Arc::new(AuthService::new(
         AuthRepository::new(db.clone()),
