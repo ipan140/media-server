@@ -1,5 +1,6 @@
 use sqlx::SqlitePool;
 use std::sync::Arc;
+use tokio::sync::broadcast;
 
 use crate::config::Config;
 use crate::modules::{
@@ -19,4 +20,5 @@ pub struct AppState {
     pub image_service: Arc<ImageService>,
     pub audio_service: Arc<AudioService>,
     pub document_service: Arc<DocumentService>,
+    pub ws_tx: broadcast::Sender<String>,
 }

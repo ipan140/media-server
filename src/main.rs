@@ -4,9 +4,16 @@ mod modules;
 mod shared;
 mod state;
 
-use axum::Router;
+use axum::{
+    Router,
+    extract::{State, ws::{Message, WebSocket, WebSocketUpgrade}},
+    middleware,
+    response::IntoResponse,
+    routing::get,
+};
 use sqlx::sqlite::SqlitePoolOptions;
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tokio::sync::broadcast;
 use tower_http::cors::CorsLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use utoipa::{
@@ -70,6 +77,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg.storage_path.clone(),
     ));
 
+    let (ws_tx, _) = broadcast::channel::<String>(100);
+    let rate_limiter = shared::middleware::RateLimiter::new(100, Duration::from_secs(60));
+
     let state = AppState {
         db,
         config: cfg.clone(),
@@ -78,11 +88,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         image_service,
         audio_service,
         document_service,
+        ws_tx,
     };
 
     let app = Router::new()
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .nest("/api/v1", modules::api_routes())
+        .route("/api/v1/ws", get(ws_handler))
+        .layer(middleware::from_fn_with_state(
+            rate_limiter,
+            shared::middleware::rate_limit_middleware,
+        ))
+        .layer(middleware::from_fn(shared::middleware::security_headers))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -93,6 +110,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app).await?;
 
     Ok(())
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    ws.on_upgrade(|socket| handle_socket(socket, state))
+}
+
+async fn handle_socket(mut socket: WebSocket, state: AppState) {
+    let mut rx = state.ws_tx.subscribe();
+    while let Ok(msg) = rx.recv().await {
+        if socket.send(Message::Text(msg.into())).await.is_err() {
+            break;
+        }
+    }
 }
 
 struct SecurityAddon;
@@ -124,6 +157,17 @@ impl Modify for SecurityAddon {
         modules::storage::handler::create_share,
         modules::storage::handler::download_shared,
         modules::storage::handler::delete_file,
+        modules::storage::handler::list_trash,
+        modules::storage::handler::restore_file,
+        modules::storage::handler::permanent_delete_file,
+        modules::storage::handler::get_quota,
+        modules::storage::handler::init_chunk_upload,
+        modules::storage::handler::upload_chunk,
+        modules::storage::handler::complete_chunk_upload,
+        modules::storage::handler::list_activity_logs,
+        modules::storage::handler::create_folder,
+        modules::storage::handler::list_folders,
+        modules::storage::handler::move_file,
         modules::media_image::handler::create_album,
         modules::media_image::handler::list_albums,
         modules::media_image::handler::add_photo,
@@ -143,6 +187,13 @@ impl Modify for SecurityAddon {
         modules::storage::dto::FileDto,
         modules::storage::dto::ShareRequest,
         modules::storage::dto::ShareResponse,
+        modules::storage::dto::QuotaDto,
+        modules::storage::dto::InitChunkUploadRequest,
+        modules::storage::dto::ChunkUploadDto,
+        modules::storage::dto::ActivityLogDto,
+        modules::storage::dto::CreateFolderRequest,
+        modules::storage::dto::FolderDto,
+        modules::storage::dto::MoveFileRequest,
         modules::media_image::dto::CreateAlbumRequest,
         modules::media_image::dto::AlbumDto,
         modules::media_image::dto::AddPhotoRequest,
