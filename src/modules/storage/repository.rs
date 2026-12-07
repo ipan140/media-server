@@ -1,14 +1,14 @@
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use super::dto::{ActivityLogDto, ChunkUploadDto, FileDto, FileSearchQuery, FolderDto};
 use crate::error::AppResult;
 
 pub struct StorageRepository {
-    db: SqlitePool,
+    db: PgPool,
 }
 
 impl StorageRepository {
-    pub fn new(db: SqlitePool) -> Self {
+    pub fn new(db: PgPool) -> Self {
         Self { db }
     }
 
@@ -22,7 +22,7 @@ impl StorageRepository {
         size_bytes: i64,
     ) -> AppResult<()> {
         sqlx::query(
-            "INSERT INTO files (id, user_id, original_name, stored_path, mime_type, size_bytes) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO files (id, user_id, original_name, stored_path, mime_type, size_bytes) VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(id)
         .bind(user_id)
@@ -42,7 +42,7 @@ impl StorageRepository {
         limit: u32,
         offset: u32,
     ) -> AppResult<(Vec<FileDto>, i64)> {
-        let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(
             "SELECT DISTINCT f.id, f.user_id, f.original_name, f.stored_path, f.mime_type, f.size_bytes, f.share_token, CAST(f.deleted_at AS TEXT) as deleted_at, CAST(f.created_at AS TEXT) as created_at FROM files f ",
         );
 
@@ -55,12 +55,12 @@ impl StorageRepository {
         qb.push(" AND f.deleted_at IS NULL ");
 
         if let Some(q) = &query.q {
-            qb.push("AND f.original_name LIKE ");
+            qb.push("AND f.original_name ILIKE ");
             qb.push_bind(format!("%{}%", q));
             qb.push(" ");
         }
         if let Some(mime) = &query.mime_type {
-            qb.push("AND f.mime_type LIKE ");
+            qb.push("AND f.mime_type ILIKE ");
             qb.push_bind(format!("{}%", mime));
             qb.push(" ");
         }
@@ -82,7 +82,7 @@ impl StorageRepository {
 
     pub async fn list_trash(&self, user_id: &str) -> AppResult<Vec<FileDto>> {
         let items = sqlx::query_as::<_, FileDto>(
-            "SELECT id, user_id, original_name, stored_path, mime_type, size_bytes, share_token, CAST(deleted_at AS TEXT) as deleted_at, CAST(created_at AS TEXT) as created_at FROM files WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC",
+            "SELECT id, user_id, original_name, stored_path, mime_type, size_bytes, share_token, CAST(deleted_at AS TEXT) as deleted_at, CAST(created_at AS TEXT) as created_at FROM files WHERE user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC",
         )
         .bind(user_id)
         .fetch_all(&self.db)
@@ -92,7 +92,7 @@ impl StorageRepository {
 
     pub async fn find_by_id(&self, id: &str) -> AppResult<Option<FileDto>> {
         let file = sqlx::query_as::<_, FileDto>(
-            "SELECT id, user_id, original_name, stored_path, mime_type, size_bytes, share_token, CAST(deleted_at AS TEXT) as deleted_at, CAST(created_at AS TEXT) as created_at FROM files WHERE id = ?",
+            "SELECT id, user_id, original_name, stored_path, mime_type, size_bytes, share_token, CAST(deleted_at AS TEXT) as deleted_at, CAST(created_at AS TEXT) as created_at FROM files WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&self.db)
@@ -102,7 +102,7 @@ impl StorageRepository {
 
     pub async fn find_by_share_token(&self, token: &str) -> AppResult<Option<FileDto>> {
         let file = sqlx::query_as::<_, FileDto>(
-            "SELECT id, user_id, original_name, stored_path, mime_type, size_bytes, share_token, CAST(deleted_at AS TEXT) as deleted_at, CAST(created_at AS TEXT) as created_at FROM files WHERE share_token = ? AND deleted_at IS NULL AND (share_expires_at IS NULL OR share_expires_at > CURRENT_TIMESTAMP)",
+            "SELECT id, user_id, original_name, stored_path, mime_type, size_bytes, share_token, CAST(deleted_at AS TEXT) as deleted_at, CAST(created_at AS TEXT) as created_at FROM files WHERE share_token = $1 AND deleted_at IS NULL AND (share_expires_at IS NULL OR share_expires_at > NOW())",
         )
         .bind(token)
         .fetch_optional(&self.db)
@@ -116,17 +116,19 @@ impl StorageRepository {
         token: &str,
         expires_at: Option<String>,
     ) -> AppResult<()> {
-        sqlx::query("UPDATE files SET share_token = ?, share_expires_at = ? WHERE id = ?")
-            .bind(token)
-            .bind(expires_at)
-            .bind(id)
-            .execute(&self.db)
-            .await?;
+        sqlx::query(
+            "UPDATE files SET share_token = $1, share_expires_at = $2::timestamptz WHERE id = $3",
+        )
+        .bind(token)
+        .bind(expires_at)
+        .bind(id)
+        .execute(&self.db)
+        .await?;
         Ok(())
     }
 
     pub async fn soft_delete(&self, id: &str) -> AppResult<()> {
-        sqlx::query("UPDATE files SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
+        sqlx::query("UPDATE files SET deleted_at = NOW() WHERE id = $1")
             .bind(id)
             .execute(&self.db)
             .await?;
@@ -134,7 +136,7 @@ impl StorageRepository {
     }
 
     pub async fn restore_file(&self, id: &str) -> AppResult<()> {
-        sqlx::query("UPDATE files SET deleted_at = NULL WHERE id = ?")
+        sqlx::query("UPDATE files SET deleted_at = NULL WHERE id = $1")
             .bind(id)
             .execute(&self.db)
             .await?;
@@ -142,7 +144,7 @@ impl StorageRepository {
     }
 
     pub async fn delete_by_id(&self, id: &str) -> AppResult<()> {
-        sqlx::query("DELETE FROM files WHERE id = ?")
+        sqlx::query("DELETE FROM files WHERE id = $1")
             .bind(id)
             .execute(&self.db)
             .await?;
@@ -151,13 +153,13 @@ impl StorageRepository {
 
     pub async fn get_user_quota(&self, user_id: &str) -> AppResult<(i64, i64)> {
         let (used,): (i64,) = sqlx::query_as(
-            "SELECT COALESCE(SUM(size_bytes), 0) FROM files WHERE user_id = ? AND deleted_at IS NULL",
+            "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM files WHERE user_id = $1 AND deleted_at IS NULL",
         )
         .bind(user_id)
         .fetch_one(&self.db)
         .await?;
 
-        let (quota,): (i64,) = sqlx::query_as("SELECT quota_bytes FROM users WHERE id = ?")
+        let (quota,): (i64,) = sqlx::query_as("SELECT quota_bytes FROM users WHERE id = $1")
             .bind(user_id)
             .fetch_one(&self.db)
             .await?;
@@ -175,7 +177,7 @@ impl StorageRepository {
         temp_dir: &str,
     ) -> AppResult<()> {
         sqlx::query(
-            "INSERT INTO chunk_uploads (id, user_id, filename, mime_type, total_chunks, temp_dir) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO chunk_uploads (id, user_id, filename, mime_type, total_chunks, temp_dir) VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(id)
         .bind(user_id)
@@ -190,7 +192,7 @@ impl StorageRepository {
 
     pub async fn get_chunk_upload(&self, id: &str) -> AppResult<Option<(String, String, String, String, i64, i64, String)>> {
         let row = sqlx::query_as::<_, (String, String, String, String, i64, i64, String)>(
-            "SELECT id, user_id, filename, mime_type, total_chunks, uploaded_chunks, temp_dir FROM chunk_uploads WHERE id = ?",
+            "SELECT id, user_id, filename, mime_type, total_chunks, uploaded_chunks, temp_dir FROM chunk_uploads WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&self.db)
@@ -199,13 +201,13 @@ impl StorageRepository {
     }
 
     pub async fn increment_chunk_count(&self, id: &str) -> AppResult<ChunkUploadDto> {
-        sqlx::query("UPDATE chunk_uploads SET uploaded_chunks = uploaded_chunks + 1 WHERE id = ?")
+        sqlx::query("UPDATE chunk_uploads SET uploaded_chunks = uploaded_chunks + 1 WHERE id = $1")
             .bind(id)
             .execute(&self.db)
             .await?;
 
         let dto = sqlx::query_as::<_, ChunkUploadDto>(
-            "SELECT id, filename, total_chunks, uploaded_chunks FROM chunk_uploads WHERE id = ?",
+            "SELECT id, filename, total_chunks, uploaded_chunks FROM chunk_uploads WHERE id = $1",
         )
         .bind(id)
         .fetch_one(&self.db)
@@ -214,7 +216,7 @@ impl StorageRepository {
     }
 
     pub async fn delete_chunk_upload(&self, id: &str) -> AppResult<()> {
-        sqlx::query("DELETE FROM chunk_uploads WHERE id = ?")
+        sqlx::query("DELETE FROM chunk_uploads WHERE id = $1")
             .bind(id)
             .execute(&self.db)
             .await?;
@@ -230,7 +232,7 @@ impl StorageRepository {
         details: Option<&str>,
     ) -> AppResult<()> {
         sqlx::query(
-            "INSERT INTO activity_logs (id, user_id, action, target_id, details) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO activity_logs (id, user_id, action, target_id, details) VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(id)
         .bind(user_id)
@@ -244,7 +246,7 @@ impl StorageRepository {
 
     pub async fn list_activity_logs(&self, user_id: &str, limit: u32) -> AppResult<Vec<ActivityLogDto>> {
         let logs = sqlx::query_as::<_, ActivityLogDto>(
-            "SELECT id, user_id, action, target_id, details, CAST(created_at AS TEXT) as created_at FROM activity_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+            "SELECT id, user_id, action, target_id, details, CAST(created_at AS TEXT) as created_at FROM activity_logs WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2",
         )
         .bind(user_id)
         .bind(limit as i64)
@@ -260,7 +262,7 @@ impl StorageRepository {
         parent_id: Option<&str>,
         name: &str,
     ) -> AppResult<()> {
-        sqlx::query("INSERT INTO folders (id, user_id, parent_id, name) VALUES (?, ?, ?, ?)")
+        sqlx::query("INSERT INTO folders (id, user_id, parent_id, name) VALUES ($1, $2, $3, $4)")
             .bind(id)
             .bind(user_id)
             .bind(parent_id)
@@ -273,7 +275,7 @@ impl StorageRepository {
     pub async fn list_folders(&self, user_id: &str, parent_id: Option<&str>) -> AppResult<Vec<FolderDto>> {
         let folders = if let Some(pid) = parent_id {
             sqlx::query_as::<_, FolderDto>(
-                "SELECT id, user_id, parent_id, name, CAST(created_at AS TEXT) as created_at FROM folders WHERE user_id = ? AND parent_id = ? ORDER BY name ASC",
+                "SELECT id, user_id, parent_id, name, CAST(created_at AS TEXT) as created_at FROM folders WHERE user_id = $1 AND parent_id = $2 ORDER BY name ASC",
             )
             .bind(user_id)
             .bind(pid)
@@ -281,7 +283,7 @@ impl StorageRepository {
             .await?
         } else {
             sqlx::query_as::<_, FolderDto>(
-                "SELECT id, user_id, parent_id, name, CAST(created_at AS TEXT) as created_at FROM folders WHERE user_id = ? AND parent_id IS NULL ORDER BY name ASC",
+                "SELECT id, user_id, parent_id, name, CAST(created_at AS TEXT) as created_at FROM folders WHERE user_id = $1 AND parent_id IS NULL ORDER BY name ASC",
             )
             .bind(user_id)
             .fetch_all(&self.db)
@@ -291,7 +293,7 @@ impl StorageRepository {
     }
 
     pub async fn move_file_to_folder(&self, file_id: &str, folder_id: Option<&str>) -> AppResult<()> {
-        sqlx::query("UPDATE files SET folder_id = ? WHERE id = ?")
+        sqlx::query("UPDATE files SET folder_id = $1 WHERE id = $2")
             .bind(folder_id)
             .bind(file_id)
             .execute(&self.db)

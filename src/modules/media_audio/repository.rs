@@ -1,14 +1,14 @@
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 
 use super::dto::TrackDto;
 use crate::error::AppResult;
 
 pub struct AudioRepository {
-    db: SqlitePool,
+    db: PgPool,
 }
 
 impl AudioRepository {
-    pub fn new(db: SqlitePool) -> Self {
+    pub fn new(db: PgPool) -> Self {
         Self { db }
     }
 
@@ -23,7 +23,7 @@ impl AudioRepository {
         duration_secs: Option<i64>,
     ) -> AppResult<()> {
         sqlx::query(
-            "INSERT INTO tracks (id, file_id, user_id, title, artist, album, duration_secs) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO tracks (id, file_id, user_id, title, artist, album, duration_secs) VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(id)
         .bind(file_id)
@@ -39,7 +39,7 @@ impl AudioRepository {
 
     pub async fn list_tracks(&self, user_id: &str) -> AppResult<Vec<TrackDto>> {
         let tracks = sqlx::query_as::<_, TrackDto>(
-            "SELECT id, file_id, user_id, title, artist, album, duration_secs, CAST(created_at AS TEXT) as created_at FROM tracks WHERE user_id = ? ORDER BY created_at DESC",
+            "SELECT id, file_id, user_id, title, artist, album, duration_secs, CAST(created_at AS TEXT) as created_at FROM tracks WHERE user_id = $1 ORDER BY created_at DESC",
         )
         .bind(user_id)
         .fetch_all(&self.db)
@@ -49,7 +49,7 @@ impl AudioRepository {
 
     pub async fn find_by_id(&self, id: &str) -> AppResult<Option<TrackDto>> {
         let track = sqlx::query_as::<_, TrackDto>(
-            "SELECT id, file_id, user_id, title, artist, album, duration_secs, CAST(created_at AS TEXT) as created_at FROM tracks WHERE id = ?",
+            "SELECT id, file_id, user_id, title, artist, album, duration_secs, CAST(created_at AS TEXT) as created_at FROM tracks WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&self.db)

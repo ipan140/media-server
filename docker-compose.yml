@@ -1,21 +1,35 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: media_server_db
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=Cebes1234
+      - POSTGRES_DB=media_server
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
   media_server:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: media_server
+    depends_on:
+      - postgres
     ports:
       - "3000:3000"
     env_file:
       - .env
     environment:
       - PORT=3000
-      - DATABASE_URL=sqlite:///app/data/media_server.db?mode=rwc
+      - DATABASE_URL=postgres://postgres:Cebes1234@postgres:5432/media_server
       - STORAGE_PATH=/app/storage
     volumes:
       - ./storage:/app/storage
-      - media_db:/app/data
     restart: unless-stopped
 
 volumes:
-  media_db:
+  pg_data:

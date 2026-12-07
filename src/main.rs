@@ -1,9 +1,8 @@
-mod config;
-mod error;
+mod core;
 mod modules;
-mod seeder;
 mod shared;
-mod state;
+
+pub use core::{config, error, seeder, state};
 
 use axum::{
     Router,
@@ -12,7 +11,7 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
-use sqlx::sqlite::SqlitePoolOptions;
+use sqlx::postgres::PgPoolOptions;
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::sync::broadcast;
 use tower_http::cors::CorsLayer;
@@ -30,6 +29,7 @@ use crate::{
         document::{repository::DocumentRepository, service::DocumentService},
         media_audio::{repository::AudioRepository, service::AudioService},
         media_image::{repository::ImageRepository, service::ImageService},
+        payment::{repository::PaymentRepository, service::PaymentService},
         storage::{repository::StorageRepository, service::StorageService},
     },
     state::AppState,
@@ -48,7 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let cfg = Arc::new(Config::from_env());
 
-    let db = SqlitePoolOptions::new()
+    let db = PgPoolOptions::new()
         .max_connections(5)
         .connect(&cfg.database_url)
         .await?;
@@ -78,6 +78,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         storage_service.clone(),
         cfg.storage_path.clone(),
     ));
+    let payment_service = Arc::new(PaymentService::new(
+        PaymentRepository::new(db.clone()),
+        auth_service.clone(),
+        cfg.midtrans_server_key.clone(),
+        cfg.midtrans_is_production,
+    ));
 
     let (ws_tx, _) = broadcast::channel::<String>(100);
     let rate_limiter = shared::middleware::RateLimiter::new(100, Duration::from_secs(60));
@@ -90,6 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         image_service,
         audio_service,
         document_service,
+        payment_service,
         ws_tx,
     };
 
@@ -153,6 +160,8 @@ impl Modify for SecurityAddon {
     paths(
         modules::auth::handler::register,
         modules::auth::handler::login,
+        modules::auth::handler::upgrade_plan,
+        modules::auth::handler::get_plan,
         modules::storage::handler::upload,
         modules::storage::handler::list_files,
         modules::storage::handler::download,
@@ -180,12 +189,16 @@ impl Modify for SecurityAddon {
         modules::media_audio::handler::stream_track,
         modules::document::handler::merge_pdfs,
         modules::document::handler::split_pdf,
+        modules::payment::handler::checkout,
+        modules::payment::handler::webhook,
     ),
     components(schemas(
         modules::auth::dto::RegisterRequest,
         modules::auth::dto::LoginRequest,
         modules::auth::dto::AuthResponse,
         modules::auth::dto::UserDto,
+        modules::auth::dto::UpgradePlanRequest,
+        modules::auth::dto::PlanResponse,
         modules::storage::dto::FileDto,
         modules::storage::dto::ShareRequest,
         modules::storage::dto::ShareResponse,
@@ -207,6 +220,9 @@ impl Modify for SecurityAddon {
         modules::document::dto::MergePdfRequest,
         modules::document::dto::SplitPdfRequest,
         modules::document::dto::PdfOperationResponse,
+        modules::payment::dto::CheckoutRequest,
+        modules::payment::dto::CheckoutResponse,
+        modules::payment::dto::MidtransWebhookPayload,
     )),
     modifiers(&SecurityAddon),
     info(title = "Media Server API", version = "1.0.0")

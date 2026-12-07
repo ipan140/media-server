@@ -2,10 +2,10 @@ use argon2::{
     Argon2,
     password_hash::{PasswordHasher, SaltString},
 };
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 use uuid::Uuid;
 
-pub async fn seed_demo_user(db: &SqlitePool) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn seed_demo_user(db: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
     let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
         .fetch_one(db)
         .await?;
@@ -19,7 +19,7 @@ pub async fn seed_demo_user(db: &SqlitePool) -> Result<(), Box<dyn std::error::E
             .map_err(|e| format!("Hash error: {}", e))?
             .to_string();
 
-        sqlx::query("INSERT INTO users (id, username, email, password_hash) VALUES (?, ?, ?, ?)")
+        sqlx::query("INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, $4)")
             .bind(&id)
             .bind("demo")
             .bind("demo@example.com")

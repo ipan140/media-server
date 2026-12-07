@@ -35,3 +35,15 @@ pub struct UserRecord {
     pub email: String,
     pub password_hash: String,
 }
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpgradePlanRequest {
+    pub plan: String, // "free" or "pro"
+}
+
+#[derive(Debug, Serialize, FromRow, ToSchema)]
+pub struct PlanResponse {
+    pub plan: String,
+    pub quota_bytes: i64,
+    pub plan_expires_at: Option<String>,
+}

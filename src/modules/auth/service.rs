@@ -7,7 +7,7 @@ use jsonwebtoken::{EncodingKey, Header, encode};
 use uuid::Uuid;
 
 use super::{
-    dto::{AuthResponse, LoginRequest, RegisterRequest, UserDto},
+    dto::{AuthResponse, LoginRequest, PlanResponse, RegisterRequest, UpgradePlanRequest, UserDto},
     repository::AuthRepository,
 };
 use crate::{
@@ -91,5 +91,26 @@ impl AuthService {
             &EncodingKey::from_secret(self.jwt_secret.as_bytes()),
         )
         .map_err(|e| AppError::Internal(e.to_string()))
+    }
+
+    pub async fn upgrade_plan(&self, user_id: &str, req: UpgradePlanRequest) -> AppResult<PlanResponse> {
+        let (plan, quota_bytes, expires_at) = match req.plan.as_str() {
+            "pro" => (
+                "pro",
+                100 * 1024 * 1024 * 1024_i64, // 100 GB
+                Some((Utc::now() + Duration::days(30)).format("%Y-%m-%d %H:%M:%S").to_string()),
+            ),
+            "free" => ("free", 1024 * 1024 * 1024_i64, None), // 1 GB
+            _ => return Err(AppError::BadRequest("Invalid plan. Use 'free' or 'pro'".into())),
+        };
+
+        self.repo
+            .update_plan(user_id, plan, quota_bytes, expires_at)
+            .await?;
+        self.repo.get_plan(user_id).await
+    }
+
+    pub async fn get_plan(&self, user_id: &str) -> AppResult<PlanResponse> {
+        self.repo.get_plan(user_id).await
     }
 }
