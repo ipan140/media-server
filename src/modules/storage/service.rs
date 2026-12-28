@@ -285,4 +285,10 @@ impl StorageService {
             .await?;
         Ok(())
     }
+
+    pub async fn delete_folder(&self, user_id: &str, folder_id: &str) -> AppResult<()> {
+        self.repo.delete_folder(user_id, folder_id).await?;
+        self.log(user_id, "DELETE_FOLDER", Some(folder_id), None).await;
+        Ok(())
+    }
 }

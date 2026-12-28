@@ -361,6 +361,23 @@ pub async fn list_folders(
 }
 
 #[utoipa::path(
+    delete,
+    path = "/api/v1/storage/folders/{id}",
+    tag = "Folders",
+    security(("bearer_auth" = [])),
+    params(("id" = String, Path, description = "Folder ID")),
+    responses((status = 200, description = "Folder deleted"))
+)]
+pub async fn delete_folder(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> AppResult<Json<serde_json::Value>> {
+    state.storage_service.delete_folder(&auth.user_id, &id).await?;
+    Ok(Json(serde_json::json!({ "message": "Folder deleted" })))
+}
+
+#[utoipa::path(
     post,
     path = "/api/v1/storage/files/{id}/move",
     tag = "Folders",

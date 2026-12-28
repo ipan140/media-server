@@ -23,5 +23,6 @@ pub fn routes() -> Router<AppState> {
         .route("/chunks/{upload_id}/complete", post(handler::complete_chunk_upload))
         .route("/logs", get(handler::list_activity_logs))
         .route("/folders", post(handler::create_folder).get(handler::list_folders))
+        .route("/folders/{id}", delete(handler::delete_folder))
         .route("/files/{id}/move", post(handler::move_file))
 }

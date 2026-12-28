@@ -70,7 +70,7 @@ impl StorageRepository {
             qb.push(" ");
         }
 
-        qb.push("ORDER BY f.created_at DESC LIMIT ");
+        qb.push("ORDER BY created_at DESC LIMIT ");
         qb.push_bind(limit as i64);
         qb.push(" OFFSET ");
         qb.push_bind(offset as i64);
@@ -296,6 +296,15 @@ impl StorageRepository {
         sqlx::query("UPDATE files SET folder_id = $1 WHERE id = $2")
             .bind(folder_id)
             .bind(file_id)
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn delete_folder(&self, user_id: &str, folder_id: &str) -> AppResult<()> {
+        sqlx::query("DELETE FROM folders WHERE id = $1 AND user_id = $2")
+            .bind(folder_id)
+            .bind(user_id)
             .execute(&self.db)
             .await?;
         Ok(())
