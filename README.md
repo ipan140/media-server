@@ -9,7 +9,7 @@ Personal cloud storage & media management backend built with **Rust (Axum)**, **
   - Upload & download semua jenis file (PDF, Excel, XML, Video, Audio, Gambar, Source Code).
   - Share link publik dengan opsional masa berlaku.
   - Pencarian & filter berdasarkan nama file, tipe MIME, atau tag.
-  - **Folder & Subfolder** serta pemindahan file.
+  - **Folder & Subfolder** (`GET`, `POST`, `DELETE /api/v1/storage/folders/{id}`) serta pemindahan file.
   - **Trash / Recycle Bin** (*soft delete*, *restore*, dan hapus permanen).
   - **Storage Quota** per pengguna & **Chunked Upload** untuk file besar.
   - **Log Histori** aktivitas (`UPLOAD`, `SHARE`, `TRASH`, `RESTORE`, `DELETE_PERMANENT`, `CREATE_FOLDER`).
